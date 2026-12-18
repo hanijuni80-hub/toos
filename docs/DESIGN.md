@@ -103,7 +103,7 @@ oratool grants  [-user ORAMON]           최소권한 계정 생성 SQL
 - **미검증**: 실제 Oracle 접속. 컨테이너 레지스트리 제한으로 Oracle Free 이미지를 받지 못했다. 다음 단계에서 실 DB(개발/검증용)로 확인 필요.
 
 ## 7. 결정 필요
-1. 실행 환경: 주로 DBA PC(Windows)에서 실행? 아니면 DB 서버/점검 서버(Linux)에서 cron 으로 무인 실행? → 무인 실행이면 볼트 마스터 패스워드를 어떻게 공급할지(systemd credentials, 권한 제한 파일, Oracle Wallet 의 외부 패스워드 저장소 SEPS) 정해야 함.
+1. ~~실행 환경~~ → **결정(2026-12-18): Windows PC 에서 실행.** 패스워드는 Windows 자격 증명 관리자(DPAPI, 로그인 사용자 계정에 묶여 암호화)에 저장하는 것을 기본으로 한다. 같은 PC 의 다른 Windows 계정이나 파일만 복사해 간 사람은 복호화할 수 없다. 암호화 볼트는 자격 증명 관리자를 못 쓰는 예외 상황용으로 유지. 주 배포물은 `oratool-windows-amd64.exe`.
 2. 대상 버전: 11gR2 포함 여부 (FETCH FIRST, ORACLE_MAINTAINED 는 12c+).
 3. 멀티테넌트: PDB 단위 점검 vs CDB 전체(C## 공통 계정).
 4. RAC: GV$ 로 전 노드 점검 필요 여부.
