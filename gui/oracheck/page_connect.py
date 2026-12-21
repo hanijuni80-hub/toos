@@ -185,6 +185,29 @@ class ConnectPage(QWidget):
         form.addRow(label(""), self.tcps)
         lay.addLayout(form)
 
+        cl = QFrame()
+        cl.setObjectName("ClientBox")
+        cl.setStyleSheet(f"#ClientBox {{ border:1px solid {theme.BORDER}; border-radius:8px; background:#F7F9FC; }}")
+        cll = QVBoxLayout(cl)
+        cll.setContentsMargins(14, 10, 14, 10)
+        cll.setSpacing(6)
+        crow = QHBoxLayout()
+        crow.addWidget(label("<b>접속 방식</b>"))
+        self.client_mode = QComboBox()
+        self.client_mode.addItem("자동 (Oracle Client 가 있으면 사용)", "auto")
+        self.client_mode.addItem("Oracle Client 사용 (11g 등)", "thick")
+        self.client_mode.addItem("기본 방식 (설치 불필요, 12.1 이상)", "thin")
+        i = self.client_mode.findData(self.store.settings.get("client_mode", "auto"))
+        self.client_mode.setCurrentIndex(max(0, i))
+        self.client_mode.currentIndexChanged.connect(self._client_mode_changed)
+        crow.addWidget(self.client_mode)
+        crow.addStretch()
+        cll.addLayout(crow)
+        self.client_info = label("", "Small", wrap=True)
+        cll.addWidget(self.client_info)
+        lay.addWidget(cl)
+        self._client_mode_changed()
+
         line = QFrame()
         line.setFrameShape(QFrame.HLine)
         line.setStyleSheet(f"color:{theme.BORDER};")
@@ -252,6 +275,18 @@ class ConnectPage(QWidget):
         lay.addLayout(btns)
         self.load(Profile(name=""))
         return f
+
+    def _client_mode_changed(self, *_):
+        from . import oraclient
+        mode = self.client_mode.currentData()
+        if self.store.settings.get("client_mode", "auto") != mode:
+            self.store.settings["client_mode"] = mode
+            self.store.save()
+        if oraclient.state()["decided"] and oraclient.SETTING != mode:
+            self.client_info.setText(oraclient.describe() + "  ·  바꾼 접속 방식은 OraCheck 를 다시 시작하면 적용됩니다.")
+        else:
+            oraclient.SETTING = mode
+            self.client_info.setText(oraclient.describe(mode))
 
     def _browse_key(self):
         path, _ = QFileDialog.getOpenFileName(self, "SSH 키 파일 선택")
@@ -339,6 +374,7 @@ class ConnectPage(QWidget):
         self._thread.start()
 
     def _tested(self, out):
+        self._client_mode_changed()
         self.test_btn.setEnabled(True)
         self.test_btn.setText("연결 테스트")
         ok = all(o for o, _ in out)

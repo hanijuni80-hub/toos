@@ -35,6 +35,16 @@ jobs:
         run: |
           MON=$(python -c "import secrets; print('Mon_' + secrets.token_hex(8))")
           printf '%s %s' "${{ github.run_id }}Ci_Pw9" "$MON" | python tests/oracle_integration.py
+      - name: Same checks through an installed Oracle Client (thick mode, as on PCs with a client)
+        run: |
+          sudo apt-get install -y -q libaio1t64 || sudo apt-get install -y -q libaio1
+          sudo ln -sf /usr/lib/x86_64-linux-gnu/libaio.so.1t64 /usr/lib/x86_64-linux-gnu/libaio.so.1 || true
+          curl -sSLo /tmp/ic.zip https://download.oracle.com/otn_software/linux/instantclient/instantclient-basiclite-linuxx64.zip
+          unzip -q /tmp/ic.zip -d /tmp/ic
+          export LD_LIBRARY_PATH=$(ls -d /tmp/ic/instantclient_*)
+          ls "$LD_LIBRARY_PATH" | head
+          MON=$(python -c "import secrets; print('Mon_' + secrets.token_hex(8))")
+          printf '%s %s' "${{ github.run_id }}Ci_Pw9" "$MON" | OC_CLIENT_MODE=thick python tests/oracle_integration.py
 
   windows:
     runs-on: windows-latest

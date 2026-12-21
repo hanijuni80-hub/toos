@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import __version__, theme
+from . import oraclient
 from .profiles import Store
 from .page_awr import AwrPage
 from .page_connect import ConnectPage
@@ -28,6 +29,7 @@ class MainWindow(QMainWindow):
         self.setWindowIcon(app_icon())
         self.resize(1440, 900)
         self.store = Store()
+        oraclient.SETTING = self.store.settings.get("client_mode", "auto")
         self.setMinimumSize(1100, 700)
 
         central = QWidget()

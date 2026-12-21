@@ -65,11 +65,17 @@ class Context:
         if self._conn is None and self._conn_error is None:
             try:
                 import oracledb
+                from . import oraclient
+                oraclient.ensure_mode()
                 self._conn = oracledb.connect(user=self.p.user, password=self._dbpw, host=self.p.host, port=self.p.port,
                                               service_name=self.p.service, protocol=self.p.protocol or "tcp",
                                               tcp_connect_timeout=10)
             except Exception as e:  # 패스워드가 오류 문구에 들어가지 않도록 메시지만 정리
-                self._conn_error = _clean(str(e), self._dbpw)
+                msg = _clean(str(e), self._dbpw)
+                if "DPY-3010" in msg:
+                    msg = ("이 DB 버전(12.1 미만, 예: 11g)은 Oracle Client 가 필요합니다. PC 에 Oracle Client 를 설치하고 "
+                           "PATH 에 등록한 뒤 OraCheck 를 다시 시작하세요. (" + msg[:120] + ")")
+                self._conn_error = msg
             finally:
                 self._dbpw = ""
         if self._conn is None:

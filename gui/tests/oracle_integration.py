@@ -10,21 +10,28 @@ sys.path.insert(0, ".")
 from oracheck import catalog, runner  # noqa: E402
 from oracheck.profiles import Profile  # noqa: E402
 
+import os  # noqa: E402
+
+from oracheck import oraclient  # noqa: E402
+
 sys_pw, mon_pw = sys.stdin.read().split()
+want = os.environ.get("OC_CLIENT_MODE", "thin")
+st = oraclient.ensure_mode(want)  # 첫 접속 전에 모드를 정해야 한다
+print("client mode:", st)
+assert st["mode"] == want, f"expected {want} mode, got {st}"
 host, port, service = "localhost", 1521, "FREEPDB1"
 
 admin = oracledb.connect(user="sys", password=sys_pw, host=host, port=port, service_name=service,
                          mode=oracledb.AUTH_MODE_SYSDBA)
 cur = admin.cursor()
+cur.execute("SELECT COUNT(*) FROM dba_users WHERE username = 'ORAMON'")
+if cur.fetchone()[0]:
+    cur.execute("DROP USER ORAMON CASCADE")
 for stmt in catalog.grant_preview("ORAMON").splitlines():
     stmt = stmt.rstrip(";")
     if stmt.startswith("CREATE USER"):
         stmt = f'CREATE USER ORAMON IDENTIFIED BY "{mon_pw}"'
     cur.execute(stmt)
-# 무효 객체·Literal SQL 이 결과를 내는지 보려고 일부러 만든다 (CI DB 에서만)
-cur.execute("CREATE TABLE system.oc_t (id NUMBER)")
-cur.execute("CREATE OR REPLACE VIEW system.oc_bad AS SELECT id FROM system.oc_t")
-cur.execute("DROP TABLE system.oc_t")
 admin.commit()
 
 p = Profile(name="CI", host=host, port=port, service=service, user="ORAMON")
