@@ -36,6 +36,17 @@ def _draw(kind: str, p: QPainter):
         for x, y in [(13, 19), (16, 13), (20, 25), (23, 16), (26, 19), (32, 19)]:
             path.lineTo(QPointF(x, y))
         p.drawPath(path)
+    elif kind == "ash":  # 쌓인 막대 그래프 (시간대별 활성 세션)
+        p.drawLine(QPointF(5, 34), QPointF(35, 34))
+        for x, top, mid in [(9, 22, 28), (17, 12, 22), (25, 17, 26), (33, 25, 30)]:
+            p.drawRoundedRect(QRectF(x - 2.5, top, 5, 34 - top - 2), 1.5, 1.5)
+            p.drawLine(QPointF(x - 2.5, mid), QPointF(x + 2.5, mid))
+    elif kind == "sql":  # 문서 줄 + 돋보기
+        p.drawLine(QPointF(5, 9), QPointF(25, 9))
+        p.drawLine(QPointF(5, 16), QPointF(19, 16))
+        p.drawLine(QPointF(5, 23), QPointF(13, 23))
+        p.drawEllipse(QPointF(24, 24), 7.5, 7.5)
+        p.drawLine(QPointF(29.5, 29.5), QPointF(35, 35))
     elif kind == "awr":  # 시계 + 되감기 화살표 (지난 기록 분석)
         path = QPainterPath()
         path.arcMoveTo(QRectF(5, 5, 30, 30), 200)

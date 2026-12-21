@@ -12,10 +12,12 @@ from .page_awr import AwrPage
 from .page_connect import ConnectPage
 from .page_daily import DailyPage
 from .page_monitor import MonitorPage
+from .page_planned import ash_page, sql_page
 from .icons import app_icon, nav_icon
 from .widgets import chip, label
 
-NAV = [("connect", "접속 관리"), ("daily", "일일점검"), ("monitor", "실시간 모니터링"), ("awr", "AWR 분석")]
+NAV = [("connect", "접속 관리"), ("daily", "일일점검"), ("monitor", "실시간 모니터링"),
+       ("ash", "ASH Viewer"), ("sql", "SQL Analyzer"), ("awr", "AWR 분석")]
 
 
 class MainWindow(QMainWindow):
@@ -39,7 +41,8 @@ class MainWindow(QMainWindow):
         rv.setSpacing(0)
         rv.addWidget(self._topbar())
         self.stack = QStackedWidget()
-        self.pages = {"connect": ConnectPage(), "daily": DailyPage(), "monitor": MonitorPage(), "awr": AwrPage()}
+        self.pages = {"connect": ConnectPage(), "daily": DailyPage(), "monitor": MonitorPage(),
+                      "ash": ash_page(), "sql": sql_page(), "awr": AwrPage()}
         for key, _ in NAV:
             self.stack.addWidget(self.pages[key])
         self.pages["connect"].open_check.connect(lambda _n: self.go("daily"))

@@ -12,6 +12,8 @@ Oracle 일일점검·실시간 모니터링·(예정) AWR 분석 데스크톱 �
 | 접속 관리 | 기존 계정 정보 입력(호스트·포트·서비스·계정·패스워드·암호화), 연결 테스트, 등록된 접속 목록, 점검 계정 만들기 마법사(DBA 접속 → 새 계정 → 권한 15개 확인 → 완료) |
 | 일일점검 | 전체 판정, 상태별 개수, 12개 항목 표(위험·경고 먼저), 항목 설명·판정 기준·실행 SQL, HTML/JSON 저장 |
 | 실시간 모니터링 | V$SYSMETRIC 지표 8개 + 추이 그래프, 대기 이벤트별 활성 세션, 오래 실행 중인 세션, 락 대기 경고, 갱신 주기·일시정지 |
+| ASH Viewer | 준비 중. Instance Monitor, ASH, RAC Instance 별 모니터링, AWR Snapshot, ASH/AWR Report, Alert Log Viewer |
+| SQL Analyzer | 준비 중. SQL Execution History, TOP SQL_ID 추적, SQL 별 AWR Report, SPM/SQL Profile 긴급 튜닝 |
 | AWR 분석 | 준비 중. Diagnostics Pack 라이선스 옵트인 안내 |
 
 ## 개발 실행
