@@ -7,7 +7,8 @@ from PySide6.QtWidgets import (
     QStackedWidget, QVBoxLayout, QWidget,
 )
 
-from . import __version__, sample_data as sd, theme
+from . import __version__, theme
+from .profiles import Store
 from .page_awr import AwrPage
 from .page_connect import ConnectPage
 from .page_daily import DailyPage
@@ -26,6 +27,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("OraCheck · Oracle 점검 도우미")
         self.setWindowIcon(app_icon())
         self.resize(1440, 900)
+        self.store = Store()
         self.setMinimumSize(1100, 700)
 
         central = QWidget()
@@ -41,15 +43,17 @@ class MainWindow(QMainWindow):
         rv.setSpacing(0)
         rv.addWidget(self._topbar())
         self.stack = QStackedWidget()
-        self.pages = {"connect": ConnectPage(), "daily": DailyPage(), "monitor": MonitorPage(),
+        self.pages = {"connect": ConnectPage(self.store), "daily": DailyPage(self.store, self.current_profile),
+                      "monitor": MonitorPage(),
                       "ash": ash_page(), "sql": sql_page(), "awr": AwrPage()}
         for key, _ in NAV:
             self.stack.addWidget(self.pages[key])
-        self.pages["connect"].open_check.connect(lambda _n: self.go("daily"))
+        self.pages["connect"].open_check.connect(self._open_check)
+        self.pages["connect"].profiles_changed.connect(self._reload_targets)
         rv.addWidget(self.stack, 1)
         h.addWidget(right, 1)
         self.setCentralWidget(central)
-        self.go("connect")
+        self.go("daily" if len(self.store.profiles) > 1 else "connect")
 
     def _sidebar(self):
         side = QFrame()
@@ -99,7 +103,7 @@ class MainWindow(QMainWindow):
         rl.addWidget(label("패스워드는 Windows 자격 증명 관리자에 암호화되어 보관됩니다.", wrap=True))
         v.addWidget(ro)
         v.addSpacing(6)
-        v.addWidget(label(f"OraCheck v{__version__} · 외관 시안", "Small"))
+        v.addWidget(label(f"OraCheck v{__version__}", "Small"))
         return side
 
     def _topbar(self):
@@ -111,18 +115,46 @@ class MainWindow(QMainWindow):
         h.setSpacing(10)
         h.addWidget(label("대상 DB", "Muted"))
         self.target = QComboBox()
-        for p in sd.PROFILES:
-            self.target.addItem(f"{p['name']} · {p['env']}")
-        self.target.setMinimumWidth(180)
+        self.target.setMinimumWidth(200)
         self.target.setAccessibleName("대상 DB 선택")
         h.addWidget(self.target)
         h.addWidget(chip("읽기 전용", "#14632C", "#DDF5E3"))
-        h.addWidget(label("TCPS 암호화 연결 · ORAMON", "Small"))
+        self.target_info = label("", "Small")
+        h.addWidget(self.target_info)
+        self.target.currentIndexChanged.connect(self._target_changed)
         h.addStretch()
-        h.addWidget(label("마지막 점검 2026-12-21 08:30", "Muted"))
-        s = label("예시 데이터", "Sample")
-        h.addWidget(s, 0, Qt.AlignVCenter)
+        self.sample_tag = label("예시 데이터", "Sample")
+        h.addWidget(self.sample_tag, 0, Qt.AlignVCenter)
+        self._reload_targets()
         return bar
+
+    def current_profile(self):
+        return self.store.get(self.target.currentData() or "")
+
+    def _reload_targets(self, select=None):
+        cur = select or self.target.currentData() or self.store.settings.get("last_profile")
+        self.target.blockSignals(True)
+        self.target.clear()
+        for p in self.store.profiles:
+            self.target.addItem(f"{p.name} · {p.env}", p.name)
+        i = self.target.findData(cur)
+        self.target.setCurrentIndex(i if i >= 0 else 0)
+        self.target.blockSignals(False)
+        self._target_changed()
+
+    def _target_changed(self, *_):
+        p = self.current_profile()
+        if not p:
+            return
+        self.target_info.setText(f"{p.user} @ {p.host}" + (" · TCPS" if p.protocol == "tcps" else "") + (" · SSH" if p.ssh_enabled else ""))
+        self.sample_tag.setVisible(p.demo)
+        if self.store.settings.get("last_profile") != p.name:
+            self.store.settings["last_profile"] = p.name
+            self.store.save()
+
+    def _open_check(self, name):
+        self._reload_targets(name)
+        self.go("daily")
 
     def go(self, key):
         self.stack.setCurrentWidget(self.pages[key])

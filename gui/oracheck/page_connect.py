@@ -1,15 +1,17 @@
-"""접속 관리: 기존 계정으로 접속 등록 + 점검 계정 만들기 마법사."""
-from PySide6.QtCore import Qt, Signal
+"""접속 관리: DB 접속 정보 + 서버(SSH) 접속 정보 입력·저장, 연결 테스트, 점검 계정 만들기 마법사."""
+from PySide6.QtCore import QObject, Qt, QThread, Signal
 from PySide6.QtWidgets import (
-    QButtonGroup, QDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLineEdit, QMessageBox,
-    QPlainTextEdit, QPushButton, QRadioButton, QScrollArea, QSpinBox, QStackedWidget, QVBoxLayout, QWidget,
-    QComboBox, QCheckBox,
+    QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout,
+    QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QRadioButton, QScrollArea, QSpinBox, QStackedWidget,
+    QVBoxLayout, QWidget,
 )
 
-from . import sample_data as sd, theme
+from . import catalog, runner, theme
+from .profiles import Profile
 from .widgets import card, chip, label, page_header
 
-ENV_CHIP = {"운영": ("#FFFFFF", "#B42318"), "검증": ("#6B4400", "#FFE8A3"), "개발": ("#14632C", "#DDF5E3")}
+ENV_CHIP = {"운영": ("#FFFFFF", "#B42318"), "검증": ("#6B4400", "#FFE8A3"), "개발": ("#14632C", "#DDF5E3"),
+            "예시": (theme.ACCENT, theme.ACCENT_SOFT)}
 
 
 def field(form: QFormLayout, title: str, w: QWidget, help_text: str = ""):
@@ -21,23 +23,75 @@ def field(form: QFormLayout, title: str, w: QWidget, help_text: str = ""):
     if help_text:
         v.addWidget(label(help_text, "Small", wrap=True))
     form.addRow(label(title), box)
+    return box
 
 
 def password_box(placeholder="입력해도 화면에 표시되지 않습니다") -> QLineEdit:
     e = QLineEdit()
     e.setEchoMode(QLineEdit.Password)
     e.setPlaceholderText(placeholder)
-    # 패스워드 입력란은 복사·끌어내기를 막는다.
-    e.setContextMenuPolicy(Qt.NoContextMenu)
+    e.setContextMenuPolicy(Qt.NoContextMenu)  # 복사·끌어내기 막기
     e.setDragEnabled(False)
     return e
 
 
+def hrow(*widgets, stretch_first=True):
+    w = QWidget()
+    h = QHBoxLayout(w)
+    h.setContentsMargins(0, 0, 0, 0)
+    for i, x in enumerate(widgets):
+        if isinstance(x, str):
+            h.addWidget(label(x))
+        else:
+            h.addWidget(x, 1 if (i == 0 and stretch_first) else 0)
+    return w
+
+
+class ClickFrame(QFrame):
+    clicked = Signal()
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self.clicked.emit()
+        super().mouseReleaseEvent(e)
+
+
+class TestWorker(QObject):
+    done = Signal(list)
+
+    def __init__(self, profile, db_pw, ssh_pw):
+        super().__init__()
+        self.args = (profile, db_pw, ssh_pw)
+
+    def run(self):
+        p, db_pw, ssh_pw = self.args
+        self.args = None
+        out = []
+        ctx = runner.Context(p, db_pw, ssh_pw)
+        try:
+            try:
+                v = ctx.query("SELECT banner FROM v$version WHERE ROWNUM = 1")
+                out.append((True, f"DB 연결 성공 · {v[0][0] if v else ''}"))
+            except Exception as e:
+                out.append((False, f"DB 연결 실패 · {str(e)[:200]}"))
+            if p.ssh_enabled:
+                try:
+                    u = ctx.ssh("uname -n").strip()
+                    out.append((True, f"SSH 연결 성공 · {u}"))
+                except Exception as e:
+                    out.append((False, str(e)[:200]))
+        finally:
+            ctx.close()
+        self.done.emit(out)
+
+
 class ConnectPage(QWidget):
     open_check = Signal(str)
+    profiles_changed = Signal()
 
-    def __init__(self):
+    def __init__(self, store):
         super().__init__()
+        self.store = store
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         inner = QWidget()
@@ -51,7 +105,7 @@ class ConnectPage(QWidget):
 
         root.addWidget(page_header(
             "OraCheck 에 오신 것을 환영합니다",
-            "점검할 Oracle DB 를 한 번 등록하면, 다음부터는 실행하고 \"지금 점검\" 만 누르면 됩니다."))
+            "점검할 Oracle DB 를 한 번 등록하면, 다음부터는 '일일점검' 에서 '점검 실행' 만 누르면 됩니다."))
         root.addLayout(self._steps())
 
         body = QHBoxLayout()
@@ -59,20 +113,21 @@ class ConnectPage(QWidget):
         body.addWidget(self._form(), 3)
         right = QVBoxLayout()
         right.setSpacing(18)
-        right.addWidget(self._profiles())
+        self.profiles_box, self.profiles_lay = card()
+        right.addWidget(self.profiles_box)
         right.addWidget(self._account_help())
         right.addStretch()
         body.addLayout(right, 2)
         root.addLayout(body)
         root.addStretch()
+        self._render_profiles()
 
-    # 1-2-3 단계 안내
     def _steps(self):
         row = QHBoxLayout()
         row.setSpacing(12)
-        steps = [("1", "접속 등록", "DB 주소와 점검용 계정을 입력하고 연결을 확인합니다.", True),
-                 ("2", "점검", "\"지금 점검\" 을 누르면 12개 항목을 몇 초 안에 조회합니다.", False),
-                 ("3", "결과 확인", "정상·경고·위험을 한눈에 보고, 할 일을 따라 조치합니다.", False)]
+        steps = [("1", "접속 등록", "DB 주소·점검 계정, 서버 점검을 하려면 SSH 정보까지 입력합니다.", True),
+                 ("2", "점검", "'일일점검' 에서 항목을 고르고 '점검 실행' 을 누릅니다.", False),
+                 ("3", "보고서", "결과를 확인하고 판정을 고친 뒤 워드 보고서로 저장합니다.", False)]
         for n, t, d, cur in steps:
             f, lay = card((16, 12, 16, 12), 4)
             if cur:
@@ -84,7 +139,7 @@ class ConnectPage(QWidget):
             bg, fg = (theme.ACCENT, "white") if cur else ("#E6EAF0", theme.TEXT)
             num.setStyleSheet(f"background:{bg}; color:{fg}; border-radius:13px; font-weight:700;")
             top.addWidget(num)
-            top.addWidget(label(t + ("  · 지금 단계" if cur else ""), "CardTitle"))
+            top.addWidget(label(t, "CardTitle"))
             top.addStretch()
             lay.addLayout(top)
             lay.addWidget(label(d, "Muted", wrap=True))
@@ -93,141 +148,245 @@ class ConnectPage(QWidget):
 
     def _form(self):
         f, lay = card((22, 18, 22, 20), 12)
-        lay.addWidget(label("새 접속 등록", "CardTitle"))
+        head = QHBoxLayout()
+        self.form_title = label("새 접속 등록", "CardTitle")
+        head.addWidget(self.form_title)
+        head.addStretch()
+        new = QPushButton("새로 입력")
+        new.clicked.connect(lambda: self.load(Profile(name="")))
+        head.addWidget(new)
+        lay.addLayout(head)
+        lay.addWidget(label("이미 있는 점검용 계정(예: ORAMON)의 정보를 입력하세요. 계정이 없으면 오른쪽 '점검 계정 만들기' 를 쓰세요. "
+                            "모르는 값은 DBA 에게 \"호스트, 포트, 서비스 이름\" 을 물어보세요.", "Muted", wrap=True))
 
-        mode = QHBoxLayout()
-        mode.setSpacing(0)
-        self.mode_group = QButtonGroup(self)
-        for i, t in enumerate(["기존 계정 사용", "점검 계정 새로 만들기"]):
-            b = QPushButton(t)
-            b.setObjectName("Seg")
-            b.setCheckable(True)
-            b.setChecked(i == 0)
-            self.mode_group.addButton(b, i)
-            mode.addWidget(b)
-        mode.addStretch()
-        lay.addLayout(mode)
-        self.mode_group.idClicked.connect(self._mode_changed)
-        self.mode_hint = label("이미 있는 점검용 계정(예: ORAMON)의 정보를 입력하세요. 모르는 값은 DBA 에게 \"호스트, 포트, 서비스 이름\" 을 물어보세요.",
-                               "Muted", wrap=True)
-        lay.addWidget(self.mode_hint)
-
+        lay.addWidget(label("DB 접속", "CardTitle"))
         form = QFormLayout()
         form.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
         form.setHorizontalSpacing(14)
         form.setVerticalSpacing(10)
-        self.name = QLineEdit("PRODDB")
-        field(form, "프로필 이름", self.name, "화면에 보일 이름입니다.")
+        self.name = QLineEdit()
         self.env = QComboBox()
         self.env.addItems(["운영", "검증", "개발"])
-        field(form, "구분", self.env, "운영 DB 는 암호화 연결을 꼭 켜세요.")
-        hp = QHBoxLayout()
-        self.host = QLineEdit("dbsrv01.corp.local")
+        field(form, "프로필 이름", hrow(self.name, "구분", self.env), "화면과 보고서 파일 이름에 쓰입니다.")
+        self.customer = QLineEdit()
+        field(form, "고객명", self.customer, "보고서의 Customer Name")
+        self.host = QLineEdit()
         self.port = QSpinBox()
         self.port.setRange(1, 65535)
-        self.port.setValue(1521)
         self.port.setFixedWidth(100)
-        hp.addWidget(self.host, 1)
-        hp.addWidget(label("포트"))
-        hp.addWidget(self.port)
-        hpw = QWidget()
-        hpw.setLayout(hp)
-        hp.setContentsMargins(0, 0, 0, 0)
-        field(form, "호스트", hpw, "서버 이름 또는 IP · 포트는 보통 1521 (TCPS 는 2484)")
-        self.service = QLineEdit("PRODDB")
+        field(form, "호스트", hrow(self.host, "포트", self.port), "서버 이름 또는 IP · 포트는 보통 1521")
+        self.service = QLineEdit()
         field(form, "서비스 이름", self.service, "SERVICE_NAME (SID 아님)")
-        self.user = QLineEdit("ORAMON")
-        field(form, "점검용 계정", self.user, "조회 권한만 있는 전용 계정을 권장합니다. SYS·SYSTEM 은 쓰지 마세요.")
-        self.pw = password_box()
-        field(form, "패스워드", self.pw)
+        self.user = QLineEdit()
+        self.pw = password_box("저장된 패스워드가 있으면 비워 두세요")
+        field(form, "점검용 계정", hrow(self.user, "패스워드", self.pw, stretch_first=False),
+              "조회 권한만 있는 전용 계정을 권장합니다. SYS·SYSTEM 은 쓰지 마세요.")
+        self.tcps = QCheckBox("TCPS(TLS) 암호화 연결 사용 (서버에 TCPS 리스너가 있어야 함, 포트 보통 2484)")
+        form.addRow(label(""), self.tcps)
         lay.addLayout(form)
+
+        line = QFrame()
+        line.setFrameShape(QFrame.HLine)
+        line.setStyleSheet(f"color:{theme.BORDER};")
+        lay.addWidget(line)
+        sh = QHBoxLayout()
+        sh.addWidget(label("서버 접속 (SSH)", "CardTitle"))
+        self.ssh_on = QCheckBox("서버 점검 사용 (파일시스템·리스너·Export 로그)")
+        sh.addWidget(self.ssh_on)
+        sh.addStretch()
+        lay.addLayout(sh)
+        self.ssh_box = QWidget()
+        sform = QFormLayout(self.ssh_box)
+        sform.setContentsMargins(0, 0, 0, 0)
+        sform.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        sform.setHorizontalSpacing(14)
+        sform.setVerticalSpacing(10)
+        self.ssh_host = QLineEdit()
+        self.ssh_host.setPlaceholderText("비우면 DB 호스트와 같음")
+        self.ssh_port = QSpinBox()
+        self.ssh_port.setRange(1, 65535)
+        self.ssh_port.setFixedWidth(100)
+        field(sform, "SSH 호스트", hrow(self.ssh_host, "포트", self.ssh_port))
+        self.ssh_user = QLineEdit()
+        self.ssh_auth = QComboBox()
+        self.ssh_auth.addItems(["패스워드", "키 파일"])
+        field(sform, "SSH 계정", hrow(self.ssh_user, "인증", self.ssh_auth), "보통 oracle 계정 (lsnrctl 을 실행할 수 있어야 함)")
+        self.ssh_pw = password_box("SSH 패스워드 (키 파일이면 키 암호)")
+        self.ssh_key = QLineEdit()
+        self.ssh_key.setPlaceholderText("키 파일 경로 (예: C:\\Users\\me\\.ssh\\id_rsa)")
+        browse = QPushButton("찾기…")
+        browse.clicked.connect(self._browse_key)
+        self.key_row = field(sform, "키 파일", hrow(self.ssh_key, browse))
+        field(sform, "SSH 패스워드", self.ssh_pw)
+        self.export_dir = QLineEdit()
+        self.export_dir.setPlaceholderText("예: /backup/export  (비우면 Export 백업 점검은 '제외')")
+        field(sform, "Export 로그 폴더", self.export_dir, "가장 최근 .log 파일의 마지막 줄로 정상 종료 여부를 봅니다.")
+        lay.addWidget(self.ssh_box)
+        self.ssh_on.toggled.connect(self.ssh_box.setVisible)
+        self.ssh_auth.currentIndexChanged.connect(lambda i: self.key_row.setVisible(i == 1))
 
         note = QFrame()
         note.setObjectName("Note")
         note.setStyleSheet(f"#Note {{ background:{theme.ACCENT_SOFT}; border-radius:8px; }}")
         nl = QVBoxLayout(note)
         nl.setContentsMargins(14, 10, 14, 10)
-        nl.addWidget(label("<b>패스워드는 어디에도 글자로 남지 않습니다.</b> 화면·설정 파일·로그·리포트에 쓰지 않고, "
-                           "Windows 자격 증명 관리자에 암호화해 보관합니다. 이 PC 의 내 Windows 계정에서만 꺼낼 수 있습니다.",
-                           wrap=True))
+        nl.addWidget(label("<b>패스워드는 어디에도 글자로 남지 않습니다.</b> 설정 파일·로그·보고서에 쓰지 않고, "
+                           "Windows 자격 증명 관리자에 암호화해 보관합니다. 이 PC 의 내 Windows 계정에서만 꺼낼 수 있습니다.", wrap=True))
         lay.addWidget(note)
-
-        lay.addWidget(label("전송 구간 암호화", "CardTitle"))
-        self.enc = QButtonGroup(self)
-        for i, (t, d) in enumerate([
-                ("TCPS (TLS) 암호화  · 권장", "서버 인증서를 확인해 가짜 서버 접속을 막습니다."),
-                ("Oracle 네이티브 네트워크 암호화 (NNE)", "DB 서버에 NNE 가 설정되어 있어야 합니다."),
-                ("암호화 안 함  · 경고", "점검 결과가 네트워크에 평문으로 오갑니다. 사내 개발 DB 에만 쓰세요.")]):
-            rb = QRadioButton(t)
-            rb.setChecked(i == 0)
-            self.enc.addButton(rb, i)
-            lay.addWidget(rb)
-            lay.addWidget(label("      " + d, "Small", wrap=True))
 
         self.test_result = label("", wrap=True)
         self.test_result.hide()
         lay.addWidget(self.test_result)
-
         btns = QHBoxLayout()
-        test = QPushButton("연결 테스트")
-        test.clicked.connect(self._test)
-        save = QPushButton("저장하고 점검 시작")
-        save.setObjectName("Primary")
-        save.clicked.connect(self._save)
-        btns.addWidget(test)
-        btns.addWidget(save)
+        self.test_btn = QPushButton("연결 테스트")
+        self.test_btn.clicked.connect(self._test)
+        save = QPushButton("저장")
+        save.clicked.connect(lambda: self._save(False))
+        go = QPushButton("저장하고 점검으로")
+        go.setObjectName("Primary")
+        go.clicked.connect(lambda: self._save(True))
+        btns.addWidget(self.test_btn)
         btns.addStretch()
+        btns.addWidget(save)
+        btns.addWidget(go)
         lay.addLayout(btns)
+        self.load(Profile(name=""))
         return f
 
-    def _mode_changed(self, idx):
-        if idx == 1:
-            self.mode_group.button(0).setChecked(True)
-            AccountWizard(self.host.text(), self.port.value(), self.service.text(), self).exec()
+    def _browse_key(self):
+        path, _ = QFileDialog.getOpenFileName(self, "SSH 키 파일 선택")
+        if path:
+            self.ssh_key.setText(path)
+
+    def load(self, p: Profile):
+        self.form_title.setText(f"접속 수정 · {p.name}" if p.name else "새 접속 등록")
+        self.name.setText(p.name)
+        self.name.setReadOnly(bool(p.name))
+        self.env.setCurrentText(p.env if p.env in ("운영", "검증", "개발") else "운영")
+        self.customer.setText(p.customer)
+        self.host.setText(p.host)
+        self.port.setValue(p.port or 1521)
+        self.service.setText(p.service)
+        self.user.setText(p.user or "ORAMON")
+        self.pw.clear()
+        self.tcps.setChecked(p.protocol == "tcps")
+        self.ssh_on.setChecked(p.ssh_enabled)
+        self.ssh_box.setVisible(p.ssh_enabled)
+        self.ssh_host.setText(p.ssh_host)
+        self.ssh_port.setValue(p.ssh_port or 22)
+        self.ssh_user.setText(p.ssh_user or "oracle")
+        self.ssh_auth.setCurrentIndex(1 if p.ssh_auth == "key" else 0)
+        self.key_row.setVisible(p.ssh_auth == "key")
+        self.ssh_key.setText(p.ssh_key_path)
+        self.ssh_pw.clear()
+        self.export_dir.setText(p.export_log_dir)
+        self.test_result.hide()
+
+    def _profile_from_form(self) -> Profile:
+        return Profile(
+            name=self.name.text().strip(), env=self.env.currentText(), host=self.host.text().strip(),
+            port=self.port.value(), service=self.service.text().strip(), user=self.user.text().strip(),
+            protocol="tcps" if self.tcps.isChecked() else "tcp", customer=self.customer.text().strip(),
+            ssh_enabled=self.ssh_on.isChecked(), ssh_host=self.ssh_host.text().strip(), ssh_port=self.ssh_port.value(),
+            ssh_user=self.ssh_user.text().strip(), ssh_auth="key" if self.ssh_auth.currentIndex() == 1 else "password",
+            ssh_key_path=self.ssh_key.text().strip(), export_log_dir=self.export_dir.text().strip())
+
+    def _validate(self, p):
+        missing = [n for n, v in [("프로필 이름", p.name), ("호스트", p.host), ("서비스 이름", p.service), ("점검용 계정", p.user)] if not v]
+        if p.name and (p.name == "DEMO" or any(c in p.name for c in "/\\:*?\"<>|")):
+            return "프로필 이름에 DEMO 나 / \\ : * ? \" < > | 는 쓸 수 없습니다."
+        return ("다음 칸을 채워 주세요: " + ", ".join(missing)) if missing else ""
+
+    def _save(self, go):
+        p = self._profile_from_form()
+        err = self._validate(p)
+        if err:
+            QMessageBox.warning(self, "입력 확인", err)
+            return
+        where = []
+        for key, box in ((f"{p.name}/db", self.pw), (f"{p.name}/ssh", self.ssh_pw)):
+            if box.text():
+                where.append(self.store.set_secret(key, box.text()))
+                box.clear()
+        self.store.put(p)
+        self.load(p)
+        self._render_profiles()
+        self.profiles_changed.emit()
+        if "memory" in where:
+            QMessageBox.information(self, "저장", "접속 정보를 저장했습니다.\n자격 증명 관리자를 쓸 수 없어 패스워드는 프로그램을 끌 때까지만 기억합니다.")
+        if go:
+            self.open_check.emit(p.name)
 
     def _test(self):
-        # 외관 단계: 실제 접속 대신 예시 결과를 보여준다.
-        self.test_result.setText(
-            "✔  연결 성공 · Oracle 19.21 · TCPS 암호화 · 점검 권한 15/15 확인 (예시 결과)")
-        self.test_result.setStyleSheet("background:#DDF5E3; color:#14632C; border-radius:6px; padding:10px; font-weight:700;")
+        p = self._profile_from_form()
+        err = self._validate(p)
+        if err:
+            QMessageBox.warning(self, "입력 확인", err)
+            return
+        db_pw = self.pw.text() or self.store.get_secret(f"{p.name}/db")
+        ssh_pw = self.ssh_pw.text() or self.store.get_secret(f"{p.name}/ssh")
+        if not db_pw:
+            QMessageBox.warning(self, "패스워드", "DB 패스워드를 입력하세요.")
+            return
+        self.test_btn.setEnabled(False)
+        self.test_btn.setText("확인 중…")
+        self._thread = QThread(self)
+        self._worker = TestWorker(p, db_pw, ssh_pw)
+        self._worker.moveToThread(self._thread)
+        self._thread.started.connect(self._worker.run)
+        self._worker.done.connect(self._tested)
+        self._worker.done.connect(self._thread.quit)
+        self._thread.start()
+
+    def _tested(self, out):
+        self.test_btn.setEnabled(True)
+        self.test_btn.setText("연결 테스트")
+        ok = all(o for o, _ in out)
+        self.test_result.setText("<br>".join(("✔ " if o else "✖ ") + m for o, m in out))
+        bg, fg = ("#DDF5E3", "#14632C") if ok else ("#FDECEA", "#7A1A12")
+        self.test_result.setStyleSheet(f"background:{bg}; color:{fg}; border-radius:6px; padding:10px; font-weight:700;")
         self.test_result.show()
 
-    def _save(self):
-        self.pw.clear()
-        QMessageBox.information(self, "저장 완료 (예시)",
-                                f"'{self.name.text()}' 접속을 저장했습니다.\n패스워드는 Windows 자격 증명 관리자에 암호화해 보관했습니다.\n\n일일점검 화면으로 이동합니다.")
-        self.open_check.emit(self.name.text())
-
-    def _profiles(self):
-        f, lay = card()
-        lay.addWidget(label(f"등록된 접속 {len(sd.PROFILES)}개", "CardTitle"))
-        for p in sd.PROFILES:
-            box = QFrame()
+    def _render_profiles(self):
+        lay = self.profiles_lay
+        while lay.count():
+            it = lay.takeAt(0)
+            if it.widget():
+                it.widget().deleteLater()
+        lay.addWidget(label(f"등록된 접속 {len(self.store.profiles)}개", "CardTitle"))
+        lay.addWidget(label("누르면 왼쪽에서 수정할 수 있습니다. DEMO 는 예시 데이터로 화면과 보고서를 체험하는 접속입니다.", "Small", wrap=True))
+        for p in self.store.profiles:
+            box = ClickFrame()
             box.setObjectName("Profile")
-            box.setStyleSheet(f"#Profile {{ border:1px solid {theme.BORDER}; border-radius:8px; }}")
+            box.setStyleSheet(f"#Profile {{ border:1px solid {theme.BORDER}; border-radius:8px; background:white; }}"
+                              f"#Profile:hover {{ border-color:{theme.ACCENT}; }}")
             bl = QVBoxLayout(box)
             bl.setContentsMargins(12, 10, 12, 10)
             bl.setSpacing(4)
             top = QHBoxLayout()
-            top.addWidget(label(f"<b>{p['name']}</b>"))
-            fg, bg = ENV_CHIP[p["env"]]
-            top.addWidget(chip(p["env"], fg, bg))
-            if p["enc"] == "없음":
-                top.addWidget(chip("암호화 안 됨", "#6B4400", "#FFE8A3"))
-            else:
-                top.addWidget(chip(p["enc"] + " 암호화", theme.ACCENT, theme.ACCENT_SOFT))
+            top.addWidget(label(f"<b>{p.name}</b>"))
+            fg, bg = ENV_CHIP.get(p.env, ENV_CHIP["운영"])
+            top.addWidget(chip(p.env, fg, bg))
+            if p.ssh_enabled:
+                top.addWidget(chip("SSH", "#6B3FA0", "#F1E9FB"))
+            if p.protocol == "tcps":
+                top.addWidget(chip("TCPS", theme.ACCENT, theme.ACCENT_SOFT))
             top.addStretch()
             bl.addLayout(top)
-            bl.addWidget(label(f"{p['user']} @ {p['host']}:{p['port']}/{p['service']}", "Mono"))
-            bl.addWidget(label(f"마지막 점검 {p['last']} · {p['state']}", "Small"))
+            bl.addWidget(label(f"{p.user} @ {p.host}:{p.port}/{p.service}", "Mono"))
+            if p.ssh_enabled:
+                bl.addWidget(label(f"SSH {p.ssh_user} @ {p.ssh_target}:{p.ssh_port}", "Small"))
+            if not p.demo:
+                box.setCursor(Qt.PointingHandCursor)
+                box.clicked.connect(lambda _=False, p=p: self.load(p))
             lay.addWidget(box)
-        return f
 
     def _account_help(self):
         f, lay = card()
         lay.addWidget(label("점검용 계정이 아직 없나요?", "CardTitle"))
-        lay.addWidget(label("DBA 계정으로 한 번만 접속하면 OraCheck 가 조회 전용 점검 계정(ORAMON)을 만들고 필요한 권한 15개만 줍니다. "
-                            "데이터를 바꾸는 권한은 주지 않습니다.", "Muted", wrap=True))
+        lay.addWidget(label(f"DBA 계정으로 한 번만 접속하면 OraCheck 가 조회 전용 점검 계정(ORAMON)을 만들고 필요한 권한 "
+                            f"{len(catalog.REQUIRED_OBJECTS) + 1}개만 줍니다. 데이터를 바꾸는 권한은 주지 않습니다. (다음 단계에서 연결)",
+                            "Muted", wrap=True))
         b = QPushButton("점검 계정 만들기…")
         b.clicked.connect(lambda: AccountWizard(self.host.text(), self.port.value(), self.service.text(), self).exec())
         lay.addWidget(b, 0, Qt.AlignLeft)
@@ -291,7 +450,7 @@ class AccountWizard(QDialog):
         self.cancel.setVisible(i < 3)
         self.next.setText({2: "계정 만들기", 3: "닫기"}.get(i, "다음"))
         if i == 2:
-            self.preview.setPlainText(sd.grant_preview(self.new_user.text().strip().upper() or "ORAMON"))
+            self.preview.setPlainText(catalog.grant_preview(self.new_user.text().strip().upper() or "ORAMON"))
 
     def _next(self):
         i = self.stack.currentIndex()
@@ -301,7 +460,7 @@ class AccountWizard(QDialog):
         if i == 2:
             ans = QMessageBox.question(
                 self, "계정을 만들까요?",
-                f"{self.new_user.text().upper()} 계정을 만들고 조회 권한 15개를 줍니다.\n이 작업은 DB 에 계정을 추가합니다. 계속할까요?")
+                f"{self.new_user.text().upper()} 계정을 만들고 조회 권한 {len(catalog.REQUIRED_OBJECTS) + 1}개를 줍니다.\n이 작업은 DB 에 계정을 추가합니다. 계속할까요?")
             if ans != QMessageBox.Yes:
                 return
             for w in (self.dba_pw, self.new_pw, self.new_pw2):
@@ -353,12 +512,12 @@ class AccountWizard(QDialog):
 
     def _grants(self):
         w, lay = self._page("이 권한만 줍니다",
-                            "접속 권한(CREATE SESSION)과 점검에 필요한 딕셔너리 뷰 14개의 조회(SELECT) 권한뿐입니다. "
+                            f"접속 권한(CREATE SESSION)과 점검에 필요한 딕셔너리 뷰 {len(catalog.REQUIRED_OBJECTS)}개의 조회(SELECT) 권한뿐입니다. "
                             "테이블 데이터를 읽거나 바꾸는 권한, DDL 권한은 주지 않습니다.")
         grid = QGridLayout()
         grid.setHorizontalSpacing(18)
         grid.setVerticalSpacing(4)
-        items = ["CREATE SESSION (접속)"] + [f"SELECT  {o}" for o in sd.REQUIRED_OBJECTS]
+        items = ["CREATE SESSION (접속)"] + [f"SELECT  {o}" for o in catalog.REQUIRED_OBJECTS]
         for i, t in enumerate(items):
             grid.addWidget(label("✔  " + t, "Small"), i // 2, i % 2)
         lay.addLayout(grid)
@@ -371,8 +530,8 @@ class AccountWizard(QDialog):
         return w
 
     def _done(self):
-        w, lay = self._page("계정을 만들었습니다 (예시)",
-                            "ORAMON 계정 생성과 권한 15개 부여를 마쳤습니다. 연결 테스트로 권한 15/15 를 확인했습니다.")
+        w, lay = self._page("계정을 만들었습니다 (시안)",
+                            f"ORAMON 계정 생성과 권한 {len(catalog.REQUIRED_OBJECTS) + 1}개 부여를 마쳤습니다.")
         lay.addWidget(label("DBA 패스워드는 저장하지 않았고 메모리에서 지웠습니다. 점검 계정 패스워드는 Windows 자격 증명 관리자에 암호화해 보관했습니다.",
                             wrap=True))
         return w

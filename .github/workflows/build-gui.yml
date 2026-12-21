@@ -11,6 +11,32 @@ permissions:
   contents: read
 
 jobs:
+  oracle-sql:
+    runs-on: ubuntu-latest
+    services:
+      oracle:
+        image: gvenzl/oracle-free:23-slim-faststart
+        env:
+          ORACLE_RANDOM_PASSWORD: "false"
+          ORACLE_PASSWORD: ${{ github.run_id }}Ci_Pw9
+        ports:
+          - 1521:1521
+        options: >-
+          --health-cmd healthcheck.sh --health-interval 10s --health-timeout 5s --health-retries 30
+    defaults:
+      run:
+        working-directory: gui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements.txt
+      - name: Run every DB check against Oracle Free
+        run: |
+          MON=$(python -c "import secrets; print('Mon_' + secrets.token_hex(8))")
+          printf '%s %s' "${{ github.run_id }}Ci_Pw9" "$MON" | python tests/oracle_integration.py
+
   windows:
     runs-on: windows-latest
     defaults:
@@ -29,6 +55,7 @@ jobs:
         run: >
           pyinstaller --noconfirm --clean --onefile --windowed --name OraCheck --icon OraCheck.ico
           --exclude-module tkinter
+          --collect-data docx --collect-submodules keyring.backends --collect-submodules oracledb
           run_oracheck.py
       - name: Package zip
         shell: pwsh
