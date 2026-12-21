@@ -3,7 +3,7 @@
 Oracle 일일점검·실시간 모니터링·(예정) AWR 분석 데스크톱 프로그램. 화면을 보고 클릭해서 진행한다.
 
 - 언어/화면: Python 3.12 + PySide6(Qt). 사용자 PC 에는 `OraCheck.exe` 하나만 있으면 된다(PyInstaller 단일 파일).
-- DB 연결(다음 단계): python-oracledb **thin 모드** → Oracle Client 설치 불필요.
+- DB 연결: python-oracledb. 기본은 **자동**: PC 에 64비트 Oracle Client(oci.dll)가 PATH/ORACLE_HOME 에 있으면 thick 모드(11g 가능), 없으면 thin 모드(12.1+, Client 불필요). `oracheck/oraclient.py`, 접속 관리 화면에서 변경.
 - 현재 상태: **일일점검은 실제 동작**(DB·SSH 점검, 워드 보고서). 실시간 모니터링 이하 메뉴는 예시/준비 중. DEMO 접속은 예시 데이터.
 - 일일점검 항목·SQL: `oracheck/catalog.py` (화면 순서 = 보고서 순서). CI 가 Oracle Free 컨테이너에서 모든 DB 항목을 실행해 검증한다(`tests/oracle_integration.py`).
 
