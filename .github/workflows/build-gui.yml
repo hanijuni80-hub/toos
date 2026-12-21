@@ -17,7 +17,6 @@ jobs:
       oracle:
         image: gvenzl/oracle-free:23-slim-faststart
         env:
-          ORACLE_RANDOM_PASSWORD: "false"
           ORACLE_PASSWORD: ${{ github.run_id }}Ci_Pw9
         ports:
           - 1521:1521
