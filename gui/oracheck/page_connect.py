@@ -50,7 +50,7 @@ class ConnectPage(QWidget):
         outer.addWidget(scroll)
 
         root.addWidget(page_header(
-            "oratool 에 오신 것을 환영합니다",
+            "OraCheck 에 오신 것을 환영합니다",
             "점검할 Oracle DB 를 한 번 등록하면, 다음부터는 실행하고 \"지금 점검\" 만 누르면 됩니다."))
         root.addLayout(self._steps())
 
@@ -226,7 +226,7 @@ class ConnectPage(QWidget):
     def _account_help(self):
         f, lay = card()
         lay.addWidget(label("점검용 계정이 아직 없나요?", "CardTitle"))
-        lay.addWidget(label("DBA 계정으로 한 번만 접속하면 oratool 이 조회 전용 점검 계정(ORAMON)을 만들고 필요한 권한 15개만 줍니다. "
+        lay.addWidget(label("DBA 계정으로 한 번만 접속하면 OraCheck 가 조회 전용 점검 계정(ORAMON)을 만들고 필요한 권한 15개만 줍니다. "
                             "데이터를 바꾸는 권한은 주지 않습니다.", "Muted", wrap=True))
         b = QPushButton("점검 계정 만들기…")
         b.clicked.connect(lambda: AccountWizard(self.host.text(), self.port.value(), self.service.text(), self).exec())
@@ -336,7 +336,7 @@ class AccountWizard(QDialog):
         return w
 
     def _newuser(self):
-        w, lay = self._page("새 점검 계정 정보", "oratool 이 앞으로 점검할 때 쓸 계정입니다.")
+        w, lay = self._page("새 점검 계정 정보", "OraCheck 가 앞으로 점검할 때 쓸 계정입니다.")
         form = QFormLayout()
         form.setVerticalSpacing(10)
         self.new_user = QLineEdit("ORAMON")

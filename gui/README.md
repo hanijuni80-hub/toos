@@ -1,10 +1,10 @@
-# oratool GUI (Python)
+# OraCheck GUI (Python)
 
 Oracle 일일점검·실시간 모니터링·(예정) AWR 분석 데스크톱 프로그램. 화면을 보고 클릭해서 진행한다.
 
-- 언어/화면: Python 3.12 + PySide6(Qt). 사용자 PC 에는 `oratool.exe` 하나만 있으면 된다(PyInstaller 단일 파일).
+- 언어/화면: Python 3.12 + PySide6(Qt). 사용자 PC 에는 `OraCheck.exe` 하나만 있으면 된다(PyInstaller 단일 파일).
 - DB 연결(다음 단계): python-oracledb **thin 모드** → Oracle Client 설치 불필요.
-- 현재 상태: **외관 시안**. 모든 값은 `oratool_gui/sample_data.py` 의 예시 데이터이고 DB 에 접속하지 않는다.
+- 현재 상태: **외관 시안**. 모든 값은 `oracheck/sample_data.py` 의 예시 데이터이고 DB 에 접속하지 않는다.
 
 ## 화면
 | 메뉴 | 내용 |
@@ -18,12 +18,12 @@ Oracle 일일점검·실시간 모니터링·(예정) AWR 분석 데스크톱 �
 ```
 cd gui
 python -m pip install -r requirements.txt
-python run_oratool.py
+python run_oracheck.py
 ```
 
 ## exe 빌드
 GitHub Actions `build-gui` 워크플로가 Windows 에서 `pyinstaller --onefile --windowed` 로 빌드해
-`oratool-gui-windows.zip`(oratool.exe + 사용방법.txt) 을 아티팩트로 올린다.
+`OraCheck-windows.zip`(OraCheck.exe + 사용방법.txt) 을 아티팩트로 올린다.
 
 ## 지켜야 할 것 (Go 프로토타입과 같은 원칙)
 - 패스워드는 화면 입력으로만 받고, 로그·설정파일·리포트·오류 메시지에 남기지 않는다. 저장은 Windows 자격 증명 관리자.

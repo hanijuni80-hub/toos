@@ -11,3 +11,4 @@ __pycache__/
 gui/build/
 gui/dist/
 *.spec
+gui/*.ico

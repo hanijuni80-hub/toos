@@ -23,21 +23,23 @@ jobs:
           python-version: "3.12"
       - name: Install
         run: python -m pip install -r requirements-build.txt
+      - name: Make icon
+        run: python make_icon.py
       - name: Build single exe
         run: >
-          pyinstaller --noconfirm --clean --onefile --windowed --name oratool
+          pyinstaller --noconfirm --clean --onefile --windowed --name OraCheck --icon OraCheck.ico
           --exclude-module tkinter
-          run_oratool.py
+          run_oracheck.py
       - name: Package zip
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
-          Copy-Item dist/oratool.exe out/
+          Copy-Item dist/OraCheck.exe out/
           Copy-Item 사용방법.txt out/
-          Compress-Archive -Path out/* -DestinationPath oratool-gui-windows.zip -Force
-          Get-FileHash oratool-gui-windows.zip -Algorithm SHA256 | Format-List
+          Compress-Archive -Path out/* -DestinationPath OraCheck-windows.zip -Force
+          Get-FileHash OraCheck-windows.zip -Algorithm SHA256 | Format-List
       - uses: actions/upload-artifact@v4
         with:
-          name: oratool-gui-windows
-          path: gui/oratool-gui-windows.zip
+          name: OraCheck-windows
+          path: gui/OraCheck-windows.zip
           retention-days: 30

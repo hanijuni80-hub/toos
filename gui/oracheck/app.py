@@ -1,8 +1,7 @@
-"""oratool 메인 창: 왼쪽 메뉴 + 상단 대상 DB 표시 + 화면 전환."""
+"""OraCheck 메인 창: 왼쪽 메뉴 + 상단 대상 DB 표시 + 화면 전환."""
 import sys
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QIcon, QPixmap, QPainter, QColor, QFont
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QComboBox, QFrame, QHBoxLayout, QMainWindow, QPushButton,
     QStackedWidget, QVBoxLayout, QWidget,
@@ -13,31 +12,16 @@ from .page_awr import AwrPage
 from .page_connect import ConnectPage
 from .page_daily import DailyPage
 from .page_monitor import MonitorPage
+from .icons import app_icon, nav_icon
 from .widgets import chip, label
 
-NAV = [("connect", "접속 관리", "⚙"), ("daily", "일일점검", "✓"), ("monitor", "실시간 모니터링", "∿"), ("awr", "AWR 분석", "◷")]
-
-
-def app_icon() -> QIcon:
-    pm = QPixmap(64, 64)
-    pm.fill(Qt.transparent)
-    p = QPainter(pm)
-    p.setRenderHint(QPainter.Antialiasing)
-    p.setBrush(QColor(theme.ACCENT))
-    p.setPen(Qt.NoPen)
-    p.drawRoundedRect(4, 4, 56, 56, 14, 14)
-    p.setPen(QColor("white"))
-    f = QFont("Segoe UI", 26, QFont.Bold)
-    p.setFont(f)
-    p.drawText(pm.rect(), Qt.AlignCenter, "o")
-    p.end()
-    return QIcon(pm)
+NAV = [("connect", "접속 관리"), ("daily", "일일점검"), ("monitor", "실시간 모니터링"), ("awr", "AWR 분석")]
 
 
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("oratool · Oracle 점검 도우미")
+        self.setWindowTitle("OraCheck · Oracle 점검 도우미")
         self.setWindowIcon(app_icon())
         self.resize(1440, 900)
         self.setMinimumSize(1100, 700)
@@ -56,7 +40,7 @@ class MainWindow(QMainWindow):
         rv.addWidget(self._topbar())
         self.stack = QStackedWidget()
         self.pages = {"connect": ConnectPage(), "daily": DailyPage(), "monitor": MonitorPage(), "awr": AwrPage()}
-        for key, _, _ in NAV:
+        for key, _ in NAV:
             self.stack.addWidget(self.pages[key])
         self.pages["connect"].open_check.connect(lambda _n: self.go("daily"))
         rv.addWidget(self.stack, 1)
@@ -77,7 +61,7 @@ class MainWindow(QMainWindow):
         brand.addWidget(logo)
         bt = QVBoxLayout()
         bt.setSpacing(0)
-        bt.addWidget(label("oratool", "Brand"))
+        bt.addWidget(label("OraCheck", "Brand"))
         bt.addWidget(label("Oracle 점검 도우미", "BrandSub"))
         brand.addLayout(bt)
         brand.addStretch()
@@ -86,8 +70,10 @@ class MainWindow(QMainWindow):
 
         self.nav = QButtonGroup(self)
         self.nav_buttons = {}
-        for key, text, icon in NAV:
-            b = QPushButton(text)
+        for key, text in NAV:
+            b = QPushButton("  " + text)
+            b.setIcon(nav_icon(key))
+            b.setIconSize(QSize(20, 20))
             b.setObjectName("NavButton")
             b.setCheckable(True)
             b.setCursor(Qt.PointingHandCursor)
@@ -110,7 +96,7 @@ class MainWindow(QMainWindow):
         rl.addWidget(label("패스워드는 Windows 자격 증명 관리자에 암호화되어 보관됩니다.", wrap=True))
         v.addWidget(ro)
         v.addSpacing(6)
-        v.addWidget(label(f"oratool v{__version__} · 외관 시안", "Small"))
+        v.addWidget(label(f"OraCheck v{__version__} · 외관 시안", "Small"))
         return side
 
     def _topbar(self):
@@ -143,7 +129,7 @@ class MainWindow(QMainWindow):
 def main():
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication(sys.argv)
-    app.setApplicationName("oratool")
+    app.setApplicationName("OraCheck")
     app.setStyle("Fusion")
     app.setStyleSheet(theme.QSS)
     w = MainWindow()

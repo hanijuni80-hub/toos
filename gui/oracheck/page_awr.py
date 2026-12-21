@@ -30,7 +30,7 @@ class AwrPage(QWidget):
         lay.addWidget(label(
             "AWR(DBA_HIST_*)과 ASH(V$ACTIVE_SESSION_HISTORY)는 Oracle Enterprise Edition 의 "
             "<b>Diagnostics Pack</b> 라이선스가 있어야 조회할 수 있습니다. 라이선스 없이 조회하면 감사 때 문제가 될 수 있어, "
-            "oratool 은 아래 확인란을 켠 DB 에서만 AWR 기능을 씁니다.", wrap=True))
+            "OraCheck 는 아래 확인란을 켠 DB 에서만 AWR 기능을 씁니다.", wrap=True))
         self.optin = QCheckBox("이 DB 는 Diagnostics Pack 라이선스를 보유하고 있습니다 (DB 마다 따로 설정)")
         self.optin.setEnabled(False)
         lay.addWidget(self.optin)
