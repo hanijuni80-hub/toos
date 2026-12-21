@@ -1,4 +1,4 @@
-OraCheck (Oracle 점검 도우미) v0.4
+OraCheck (Oracle 점검 도우미) v0.4.1
 
 [실행 방법]
 1. 이 zip 파일을 마우스 오른쪽 버튼으로 눌러 "압축 풀기"를 합니다.

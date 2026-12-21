@@ -85,6 +85,8 @@ QPlainTextEdit#Code {{
 QProgressBar {{ border: none; background: #E6EAF0; border-radius: 4px; height: 8px; text-align: center; }}
 QProgressBar::chunk {{ background: {ACCENT}; border-radius: 4px; }}
 QScrollArea {{ border: none; background: transparent; }}
+QScrollArea > QWidget > QWidget#Content, #Content {{ background: {BG}; }}
+QComboBox QAbstractItemView {{ color: {TEXT}; border: 1px solid {BORDER}; outline: 0; }}
 QToolTip {{ background: {TEXT}; color: white; border: none; padding: 6px; }}
 """
 
@@ -93,3 +95,35 @@ def badge_style(code: str) -> str:
     _, _, fg, bg = STATUS[code]
     return (f"background:{bg}; color:{fg}; border-radius:4px; padding:3px 8px;"
             f"font-weight:700; font-size:12px;")
+
+
+def apply(app):
+    """Windows 다크 모드와 상관없이 항상 밝은 테마로 그린다.
+
+    Qt 6.5+ 의 Fusion 스타일은 OS 색 구성(다크 모드)을 따라 어두운 팔레트를 쓰기 때문에,
+    QSS 로 지정하지 않은 배경(스크롤 영역, 콤보 목록, 체크박스 등)이 검게 나온다.
+    """
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor, QPalette
+
+    try:
+        app.styleHints().setColorScheme(Qt.ColorScheme.Light)
+    except AttributeError:  # Qt 6.8 미만
+        pass
+    app.setStyle("Fusion")
+    p = QPalette()
+    roles = {
+        QPalette.Window: BG, QPalette.WindowText: TEXT, QPalette.Base: SURFACE,
+        QPalette.AlternateBase: "#F7F9FC", QPalette.ToolTipBase: TEXT, QPalette.ToolTipText: "#FFFFFF",
+        QPalette.PlaceholderText: "#9AA3B2", QPalette.Text: TEXT, QPalette.Button: SURFACE,
+        QPalette.ButtonText: TEXT, QPalette.BrightText: "#FFFFFF", QPalette.Light: "#FFFFFF",
+        QPalette.Midlight: "#EEF1F6", QPalette.Mid: "#C5CCD8", QPalette.Dark: "#9AA3B2",
+        QPalette.Shadow: "#7A8494", QPalette.Highlight: ACCENT, QPalette.HighlightedText: "#FFFFFF",
+        QPalette.Link: ACCENT, QPalette.LinkVisited: ACCENT_HOVER,
+    }
+    for role, color in roles.items():
+        p.setColor(role, QColor(color))
+    for role in (QPalette.WindowText, QPalette.Text, QPalette.ButtonText):
+        p.setColor(QPalette.Disabled, role, QColor("#9AA3B2"))
+    app.setPalette(p)
+    app.setStyleSheet(QSS)
