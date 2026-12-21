@@ -221,7 +221,8 @@ def chk_tablespace_check(item, ctx):
     if bad:
         return Result(item.id, ABNORMAL, f"MAX_RT {catalog.TS_ABNORMAL_PCT:.0f}% 이상 {len(bad)}개: "
                       + ", ".join(f"{r[0]} {r[7]:.1f}%" for r in bad[:5]), BY_ID["tablespace_usage"].columns, _ts_table(bad))
-    top = max(rows, key=lambda r: r[7]) if rows else None
+    perm = [r for r in rows if not r[0].startswith(("TEMP", "UNDO"))]
+    top = max(perm, key=lambda r: r[7]) if perm else None
     return Result(item.id, NORMAL, f"{len(rows)}개 모두 {catalog.TS_ABNORMAL_PCT:.0f}% 미만"
                   + (f" (최고 {top[0]} {top[7]:.1f}%)" if top else ""))
 
