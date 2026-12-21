@@ -4,3 +4,10 @@
 profiles.json
 vault.json
 *.html
+
+# Python
+__pycache__/
+*.pyc
+gui/build/
+gui/dist/
+*.spec
